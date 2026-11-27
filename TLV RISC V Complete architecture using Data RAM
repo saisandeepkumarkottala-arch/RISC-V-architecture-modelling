@@ -1,0 +1,703 @@
+\m4_TLV_version 1d: tl-x.org
+
+\SV
+   m4_makerchip_module
+
+\TLV
+   |cpu
+      @0
+
+         // =====================================================
+         // 1. PROGRAM COUNTER
+         // =====================================================
+
+         $reset = *reset;
+
+         $pc[31:0] = $reset ? 32'd0 :
+                     (>>1$halted ? >>1$pc : >>1$next_pc);
+
+         // =====================================================
+         // 2. HARDCODED INSTRUCTION MEMORY
+         //    All 40 RV32I base instructions
+         // =====================================================
+
+         $instr[31:0] =
+
+            // R-TYPE
+
+            ($pc == 32'd0)   ? 32'h002081b3 : // ADD
+            ($pc == 32'd4)   ? 32'h402081b3 : // SUB
+            ($pc == 32'd8)   ? 32'h002091b3 : // SLL
+            ($pc == 32'd12)  ? 32'h0020a1b3 : // SLT
+            ($pc == 32'd16)  ? 32'h0020b1b3 : // SLTU
+            ($pc == 32'd20)  ? 32'h0020c1b3 : // XOR
+            ($pc == 32'd24)  ? 32'h0020d1b3 : // SRL
+            ($pc == 32'd28)  ? 32'h4020d1b3 : // SRA
+            ($pc == 32'd32)  ? 32'h0020e1b3 : // OR
+            ($pc == 32'd36)  ? 32'h0020f1b3 : // AND
+
+            // I-TYPE ARITHMETIC AND LOGICAL
+
+            ($pc == 32'd40)  ? 32'h00808193 : // ADDI
+            ($pc == 32'd44)  ? 32'h0080a193 : // SLTI
+            ($pc == 32'd48)  ? 32'h0080b193 : // SLTIU
+            ($pc == 32'd52)  ? 32'h0080c193 : // XORI
+            ($pc == 32'd56)  ? 32'h0080e193 : // ORI
+            ($pc == 32'd60)  ? 32'h0080f193 : // ANDI
+            ($pc == 32'd64)  ? 32'h00209193 : // SLLI
+            ($pc == 32'd68)  ? 32'h0020d193 : // SRLI
+            ($pc == 32'd72)  ? 32'h4020d193 : // SRAI
+
+            // LOAD
+
+            ($pc == 32'd76)  ? 32'h00808183 : // LB
+            ($pc == 32'd80)  ? 32'h00809183 : // LH
+            ($pc == 32'd84)  ? 32'h0080a183 : // LW
+            ($pc == 32'd88)  ? 32'h0080c183 : // LBU
+            ($pc == 32'd92)  ? 32'h0080d183 : // LHU
+
+            // STORE
+
+            ($pc == 32'd96)  ? 32'h00208423 : // SB
+            ($pc == 32'd100) ? 32'h00209423 : // SH
+            ($pc == 32'd104) ? 32'h0020a423 : // SW
+
+            // BRANCH
+
+            ($pc == 32'd108) ? 32'h00208463 : // BEQ
+            ($pc == 32'd112) ? 32'h00209463 : // BNE
+            ($pc == 32'd116) ? 32'h0020c463 : // BLT
+            ($pc == 32'd120) ? 32'h0020d463 : // BGE
+            ($pc == 32'd124) ? 32'h0020e463 : // BLTU
+            ($pc == 32'd128) ? 32'h0020f463 : // BGEU
+
+            // JUMP
+
+            ($pc == 32'd132) ? 32'h008001ef : // JAL
+            ($pc == 32'd136) ? 32'h008081e7 : // JALR
+
+            // U-TYPE
+
+            ($pc == 32'd140) ? 32'h123451b7 : // LUI
+            ($pc == 32'd144) ? 32'h12345197 : // AUIPC
+
+            // MEMORY ORDERING AND SYSTEM
+
+            ($pc == 32'd148) ? 32'h0000000f : // FENCE
+            ($pc == 32'd152) ? 32'h00000073 : // ECALL
+            ($pc == 32'd156) ? 32'h00100073 : // EBREAK
+
+            // DEFAULT NOP
+
+            32'h00000013;
+
+         // =====================================================
+         // 3. INSTRUCTION FIELDS
+         // =====================================================
+
+         $opcode[6:0] = $instr[6:0];
+         $rd[4:0]     = $instr[11:7];
+         $funct3[2:0] = $instr[14:12];
+         $rs1[4:0]    = $instr[19:15];
+         $rs2[4:0]    = $instr[24:20];
+         $funct7[6:0] = $instr[31:25];
+
+         // =====================================================
+         // 4. IMMEDIATE GENERATION
+         // =====================================================
+
+         $imm_i[31:0] =
+            {{20{$instr[31]}}, $instr[31:20]};
+
+         $imm_s[31:0] =
+            {{20{$instr[31]}}, $instr[31:25], $instr[11:7]};
+
+         $imm_b[31:0] =
+            {{19{$instr[31]}}, $instr[31],
+             $instr[7], $instr[30:25],
+             $instr[11:8], 1'b0};
+
+         $imm_u[31:0] =
+            {$instr[31:12], 12'b0};
+
+         $imm_j[31:0] =
+            {{11{$instr[31]}}, $instr[31],
+             $instr[19:12], $instr[20],
+             $instr[30:21], 1'b0};
+
+         // =====================================================
+         // 5. REGISTER FILE
+         // =====================================================
+
+         $x0[31:0] = 32'd0;
+
+         $x1[31:0] = $reset ? 32'd0 :
+            $write_x1 ? >>1$wb_data : >>1$x1;
+         $x2[31:0] = $reset ? 32'd0 :
+            $write_x2 ? >>1$wb_data : >>1$x2;
+         $x3[31:0] = $reset ? 32'd0 :
+            $write_x3 ? >>1$wb_data : >>1$x3;
+         $x4[31:0] = $reset ? 32'd0 :
+            $write_x4 ? >>1$wb_data : >>1$x4;
+         $x5[31:0] = $reset ? 32'd0 :
+            $write_x5 ? >>1$wb_data : >>1$x5;
+         $x6[31:0] = $reset ? 32'd0 :
+            $write_x6 ? >>1$wb_data : >>1$x6;
+         $x7[31:0] = $reset ? 32'd0 :
+            $write_x7 ? >>1$wb_data : >>1$x7;
+         $x8[31:0] = $reset ? 32'd0 :
+            $write_x8 ? >>1$wb_data : >>1$x8;
+         $x9[31:0] = $reset ? 32'd0 :
+            $write_x9 ? >>1$wb_data : >>1$x9;
+         $x10[31:0] = $reset ? 32'd0 :
+            $write_x10 ? >>1$wb_data : >>1$x10;
+         $x11[31:0] = $reset ? 32'd0 :
+            $write_x11 ? >>1$wb_data : >>1$x11;
+         $x12[31:0] = $reset ? 32'd0 :
+            $write_x12 ? >>1$wb_data : >>1$x12;
+         $x13[31:0] = $reset ? 32'd0 :
+            $write_x13 ? >>1$wb_data : >>1$x13;
+         $x14[31:0] = $reset ? 32'd0 :
+            $write_x14 ? >>1$wb_data : >>1$x14;
+         $x15[31:0] = $reset ? 32'd0 :
+            $write_x15 ? >>1$wb_data : >>1$x15;
+         $x16[31:0] = $reset ? 32'd0 :
+            $write_x16 ? >>1$wb_data : >>1$x16;
+         $x17[31:0] = $reset ? 32'd0 :
+            $write_x17 ? >>1$wb_data : >>1$x17;
+         $x18[31:0] = $reset ? 32'd0 :
+            $write_x18 ? >>1$wb_data : >>1$x18;
+         $x19[31:0] = $reset ? 32'd0 :
+            $write_x19 ? >>1$wb_data : >>1$x19;
+         $x20[31:0] = $reset ? 32'd0 :
+            $write_x20 ? >>1$wb_data : >>1$x20;
+         $x21[31:0] = $reset ? 32'd0 :
+            $write_x21 ? >>1$wb_data : >>1$x21;
+         $x22[31:0] = $reset ? 32'd0 :
+            $write_x22 ? >>1$wb_data : >>1$x22;
+         $x23[31:0] = $reset ? 32'd0 :
+            $write_x23 ? >>1$wb_data : >>1$x23;
+         $x24[31:0] = $reset ? 32'd0 :
+            $write_x24 ? >>1$wb_data : >>1$x24;
+         $x25[31:0] = $reset ? 32'd0 :
+            $write_x25 ? >>1$wb_data : >>1$x25;
+         $x26[31:0] = $reset ? 32'd0 :
+            $write_x26 ? >>1$wb_data : >>1$x26;
+         $x27[31:0] = $reset ? 32'd0 :
+            $write_x27 ? >>1$wb_data : >>1$x27;
+         $x28[31:0] = $reset ? 32'd0 :
+            $write_x28 ? >>1$wb_data : >>1$x28;
+         $x29[31:0] = $reset ? 32'd0 :
+            $write_x29 ? >>1$wb_data : >>1$x29;
+         $x30[31:0] = $reset ? 32'd0 :
+            $write_x30 ? >>1$wb_data : >>1$x30;
+         $x31[31:0] = $reset ? 32'd0 :
+            $write_x31 ? >>1$wb_data : >>1$x31;
+
+         // =====================================================
+         // 6. REGISTER READ MULTIPLEXERS
+         // =====================================================
+
+         $rs1_data[31:0] =
+            ($rs1 == 0)  ? $x0  :
+            ($rs1 == 1)  ? $x1  :
+            ($rs1 == 2)  ? $x2  :
+            ($rs1 == 3)  ? $x3  :
+            ($rs1 == 4)  ? $x4  :
+            ($rs1 == 5)  ? $x5  :
+            ($rs1 == 6)  ? $x6  :
+            ($rs1 == 7)  ? $x7  :
+            ($rs1 == 8)  ? $x8  :
+            ($rs1 == 9)  ? $x9  :
+            ($rs1 == 10) ? $x10 :
+            ($rs1 == 11) ? $x11 :
+            ($rs1 == 12) ? $x12 :
+            ($rs1 == 13) ? $x13 :
+            ($rs1 == 14) ? $x14 :
+            ($rs1 == 15) ? $x15 :
+            ($rs1 == 16) ? $x16 :
+            ($rs1 == 17) ? $x17 :
+            ($rs1 == 18) ? $x18 :
+            ($rs1 == 19) ? $x19 :
+            ($rs1 == 20) ? $x20 :
+            ($rs1 == 21) ? $x21 :
+            ($rs1 == 22) ? $x22 :
+            ($rs1 == 23) ? $x23 :
+            ($rs1 == 24) ? $x24 :
+            ($rs1 == 25) ? $x25 :
+            ($rs1 == 26) ? $x26 :
+            ($rs1 == 27) ? $x27 :
+            ($rs1 == 28) ? $x28 :
+            ($rs1 == 29) ? $x29 :
+            ($rs1 == 30) ? $x30 : $x31;
+
+         $rs2_data[31:0] =
+            ($rs2 == 0)  ? $x0  :
+            ($rs2 == 1)  ? $x1  :
+            ($rs2 == 2)  ? $x2  :
+            ($rs2 == 3)  ? $x3  :
+            ($rs2 == 4)  ? $x4  :
+            ($rs2 == 5)  ? $x5  :
+            ($rs2 == 6)  ? $x6  :
+            ($rs2 == 7)  ? $x7  :
+            ($rs2 == 8)  ? $x8  :
+            ($rs2 == 9)  ? $x9  :
+            ($rs2 == 10) ? $x10 :
+            ($rs2 == 11) ? $x11 :
+            ($rs2 == 12) ? $x12 :
+            ($rs2 == 13) ? $x13 :
+            ($rs2 == 14) ? $x14 :
+            ($rs2 == 15) ? $x15 :
+            ($rs2 == 16) ? $x16 :
+            ($rs2 == 17) ? $x17 :
+            ($rs2 == 18) ? $x18 :
+            ($rs2 == 19) ? $x19 :
+            ($rs2 == 20) ? $x20 :
+            ($rs2 == 21) ? $x21 :
+            ($rs2 == 22) ? $x22 :
+            ($rs2 == 23) ? $x23 :
+            ($rs2 == 24) ? $x24 :
+            ($rs2 == 25) ? $x25 :
+            ($rs2 == 26) ? $x26 :
+            ($rs2 == 27) ? $x27 :
+            ($rs2 == 28) ? $x28 :
+            ($rs2 == 29) ? $x29 :
+            ($rs2 == 30) ? $x30 : $x31;
+
+         // =====================================================
+         // 7. INSTRUCTION CLASS DECODING
+         // =====================================================
+
+         $is_r_type = ($opcode == 7'b0110011);
+         $is_i_type = ($opcode == 7'b0010011);
+         $is_load   = ($opcode == 7'b0000011);
+         $is_s_type = ($opcode == 7'b0100011);
+         $is_branch = ($opcode == 7'b1100011);
+         $is_jal    = ($opcode == 7'b1101111);
+         $is_jalr   = ($opcode == 7'b1100111);
+         $is_lui    = ($opcode == 7'b0110111);
+         $is_auipc  = ($opcode == 7'b0010111);
+         $is_fence  = ($opcode == 7'b0001111);
+
+         // =====================================================
+         // 8. R-TYPE INSTRUCTION DECODING
+         // =====================================================
+
+         $is_add  = $is_r_type && ($funct3 == 3'b000) && ($funct7 == 7'b0000000);
+         $is_sub  = $is_r_type && ($funct3 == 3'b000) && ($funct7 == 7'b0100000);
+         $is_sll  = $is_r_type && ($funct3 == 3'b001) && ($funct7 == 7'b0000000);
+         $is_slt  = $is_r_type && ($funct3 == 3'b010) && ($funct7 == 7'b0000000);
+         $is_sltu = $is_r_type && ($funct3 == 3'b011) && ($funct7 == 7'b0000000);
+         $is_xor  = $is_r_type && ($funct3 == 3'b100) && ($funct7 == 7'b0000000);
+         $is_srl  = $is_r_type && ($funct3 == 3'b101) && ($funct7 == 7'b0000000);
+         $is_sra  = $is_r_type && ($funct3 == 3'b101) && ($funct7 == 7'b0100000);
+         $is_or   = $is_r_type && ($funct3 == 3'b110) && ($funct7 == 7'b0000000);
+         $is_and  = $is_r_type && ($funct3 == 3'b111) && ($funct7 == 7'b0000000);
+
+         $r_valid =
+            $is_add || $is_sub || $is_sll || $is_slt ||
+            $is_sltu || $is_xor || $is_srl || $is_sra ||
+            $is_or || $is_and;
+
+         // =====================================================
+         // 9. I-TYPE INSTRUCTION DECODING
+         // =====================================================
+
+         $is_addi  = $is_i_type && ($funct3 == 3'b000);
+         $is_slti  = $is_i_type && ($funct3 == 3'b010);
+         $is_sltiu = $is_i_type && ($funct3 == 3'b011);
+         $is_xori  = $is_i_type && ($funct3 == 3'b100);
+         $is_ori   = $is_i_type && ($funct3 == 3'b110);
+         $is_andi  = $is_i_type && ($funct3 == 3'b111);
+         $is_slli  = $is_i_type && ($funct3 == 3'b001) && ($funct7 == 7'b0000000);
+         $is_srli  = $is_i_type && ($funct3 == 3'b101) && ($funct7 == 7'b0000000);
+         $is_srai  = $is_i_type && ($funct3 == 3'b101) && ($funct7 == 7'b0100000);
+
+         $i_valid =
+            $is_addi || $is_slti || $is_sltiu ||
+            $is_xori || $is_ori || $is_andi ||
+            $is_slli || $is_srli || $is_srai;
+
+         // =====================================================
+         // 10. LOAD INSTRUCTION DECODING
+         // =====================================================
+
+         $is_lb  = $is_load && ($funct3 == 3'b000);
+         $is_lh  = $is_load && ($funct3 == 3'b001);
+         $is_lw  = $is_load && ($funct3 == 3'b010);
+         $is_lbu = $is_load && ($funct3 == 3'b100);
+         $is_lhu = $is_load && ($funct3 == 3'b101);
+
+         $load_valid =
+            $is_lb || $is_lh || $is_lw || $is_lbu || $is_lhu;
+
+         // =====================================================
+         // 11. STORE INSTRUCTION DECODING
+         // =====================================================
+
+         $is_sb = $is_s_type && ($funct3 == 3'b000);
+         $is_sh = $is_s_type && ($funct3 == 3'b001);
+         $is_sw = $is_s_type && ($funct3 == 3'b010);
+
+         $store_valid = $is_sb || $is_sh || $is_sw;
+
+         // =====================================================
+         // 12. BRANCH INSTRUCTION DECODING
+         // =====================================================
+
+         $is_beq  = $is_branch && ($funct3 == 3'b000);
+         $is_bne  = $is_branch && ($funct3 == 3'b001);
+         $is_blt  = $is_branch && ($funct3 == 3'b100);
+         $is_bge  = $is_branch && ($funct3 == 3'b101);
+         $is_bltu = $is_branch && ($funct3 == 3'b110);
+         $is_bgeu = $is_branch && ($funct3 == 3'b111);
+
+         $branch_valid =
+            $is_beq || $is_bne || $is_blt ||
+            $is_bge || $is_bltu || $is_bgeu;
+
+         // =====================================================
+         // 13. ALU
+         // =====================================================
+
+         $signed_less =
+            ($rs1_data[31] != $rs2_data[31]) ?
+            $rs1_data[31] : ($rs1_data < $rs2_data);
+
+         $unsigned_less = ($rs1_data < $rs2_data);
+
+         $alu_result[31:0] =
+
+            $is_add  ? ($rs1_data + $rs2_data) :
+            $is_sub  ? ($rs1_data - $rs2_data) :
+            $is_sll  ? ($rs1_data << $rs2_data[4:0]) :
+            $is_slt  ? {31'b0, $signed_less} :
+            $is_sltu ? {31'b0, $unsigned_less} :
+            $is_xor  ? ($rs1_data ^ $rs2_data) :
+            $is_srl  ? ($rs1_data >> $rs2_data[4:0]) :
+            $is_sra  ? ($rs1_data[31] ?
+                        ~((~$rs1_data) >> $rs2_data[4:0]) :
+                        ($rs1_data >> $rs2_data[4:0])) :
+            $is_or   ? ($rs1_data | $rs2_data) :
+            $is_and  ? ($rs1_data & $rs2_data) :
+
+            $is_addi ? ($rs1_data + $imm_i) :
+            $is_slti ? {31'b0,
+                        (($rs1_data[31] != $imm_i[31]) ?
+                         $rs1_data[31] : ($rs1_data < $imm_i))} :
+            $is_sltiu ? {31'b0, ($rs1_data < $imm_i)} :
+            $is_xori ? ($rs1_data ^ $imm_i) :
+            $is_ori  ? ($rs1_data | $imm_i) :
+            $is_andi ? ($rs1_data & $imm_i) :
+            $is_slli ? ($rs1_data << $instr[24:20]) :
+            $is_srli ? ($rs1_data >> $instr[24:20]) :
+            $is_srai ? ($rs1_data[31] ?
+                        ~((~$rs1_data) >> $instr[24:20]) :
+                        ($rs1_data >> $instr[24:20])) :
+            32'd0;
+
+         // =====================================================
+         // 14. INTERNAL DATA MEMORY ADDRESS
+         // =====================================================
+
+         $load_addr[31:0]  = $rs1_data + $imm_i;
+         $store_addr[31:0] = $rs1_data + $imm_s;
+
+         $load_index[3:0]  = $load_addr[5:2];
+         $store_index[3:0] = $store_addr[5:2];
+
+         // =====================================================
+         // 15. INTERNAL DATA RAM
+         //    16 WORDS x 32 BITS
+         // =====================================================
+
+         $ram0[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 0)) ? >>1$ram_wdata : >>1$ram0);
+         $ram1[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 1)) ? >>1$ram_wdata : >>1$ram1);
+         $ram2[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 2)) ? >>1$ram_wdata : >>1$ram2);
+         $ram3[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 3)) ? >>1$ram_wdata : >>1$ram3);
+         $ram4[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 4)) ? >>1$ram_wdata : >>1$ram4);
+         $ram5[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 5)) ? >>1$ram_wdata : >>1$ram5);
+         $ram6[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 6)) ? >>1$ram_wdata : >>1$ram6);
+         $ram7[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 7)) ? >>1$ram_wdata : >>1$ram7);
+         $ram8[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 8)) ? >>1$ram_wdata : >>1$ram8);
+         $ram9[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 9)) ? >>1$ram_wdata : >>1$ram9);
+         $ram10[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 10)) ? >>1$ram_wdata : >>1$ram10);
+         $ram11[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 11)) ? >>1$ram_wdata : >>1$ram11);
+         $ram12[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 12)) ? >>1$ram_wdata : >>1$ram12);
+         $ram13[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 13)) ? >>1$ram_wdata : >>1$ram13);
+         $ram14[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 14)) ? >>1$ram_wdata : >>1$ram14);
+         $ram15[31:0] = $reset ? 32'd0 :
+            ((>>1$ram_we && (>>1$ram_index == 15)) ? >>1$ram_wdata : >>1$ram15);
+
+         $ram_rdata[31:0] =
+            ($load_index == 0)  ? $ram0  :
+            ($load_index == 1)  ? $ram1  :
+            ($load_index == 2)  ? $ram2  :
+            ($load_index == 3)  ? $ram3  :
+            ($load_index == 4)  ? $ram4  :
+            ($load_index == 5)  ? $ram5  :
+            ($load_index == 6)  ? $ram6  :
+            ($load_index == 7)  ? $ram7  :
+            ($load_index == 8)  ? $ram8  :
+            ($load_index == 9)  ? $ram9  :
+            ($load_index == 10) ? $ram10 :
+            ($load_index == 11) ? $ram11 :
+            ($load_index == 12) ? $ram12 :
+            ($load_index == 13) ? $ram13 :
+            ($load_index == 14) ? $ram14 : $ram15;
+
+         // =====================================================
+         // 16. LOAD DATA EXTRACTION
+         // =====================================================
+
+         $load_byte[7:0] =
+            ($load_addr[1:0] == 0) ? $ram_rdata[7:0] :
+            ($load_addr[1:0] == 1) ? $ram_rdata[15:8] :
+            ($load_addr[1:0] == 2) ? $ram_rdata[23:16] :
+                                     $ram_rdata[31:24];
+
+         $load_half[15:0] =
+            $load_addr[1] ? $ram_rdata[31:16] :
+                            $ram_rdata[15:0];
+
+         $load_result[31:0] =
+            $is_lb  ? {{24{$load_byte[7]}}, $load_byte} :
+            $is_lbu ? {24'b0, $load_byte} :
+            $is_lh  ? {{16{$load_half[15]}}, $load_half} :
+            $is_lhu ? {16'b0, $load_half} :
+            $is_lw  ? $ram_rdata : 32'd0;
+
+         // =====================================================
+         // 17. STORE DATA AND BYTE MASK
+         // =====================================================
+
+         $store_misaligned =
+            ($is_sh && $store_addr[0]) ||
+            ($is_sw && (|$store_addr[1:0]));
+
+         $load_misaligned =
+            (($is_lh || $is_lhu) && $load_addr[0]) ||
+            ($is_lw && (|$load_addr[1:0]));
+
+         $store_wmask[3:0] =
+            $is_sb ? (4'b0001 << $store_addr[1:0]) :
+            $is_sh ? ($store_addr[1] ? 4'b1100 : 4'b0011) :
+            $is_sw ? 4'b1111 : 4'b0000;
+
+         $store_wdata[31:0] =
+            $rs2_data << {$store_addr[1:0], 3'b000};
+
+         $old_store_word[31:0] =
+            ($store_index == 0)  ? $ram0  :
+            ($store_index == 1)  ? $ram1  :
+            ($store_index == 2)  ? $ram2  :
+            ($store_index == 3)  ? $ram3  :
+            ($store_index == 4)  ? $ram4  :
+            ($store_index == 5)  ? $ram5  :
+            ($store_index == 6)  ? $ram6  :
+            ($store_index == 7)  ? $ram7  :
+            ($store_index == 8)  ? $ram8  :
+            ($store_index == 9)  ? $ram9  :
+            ($store_index == 10) ? $ram10 :
+            ($store_index == 11) ? $ram11 :
+            ($store_index == 12) ? $ram12 :
+            ($store_index == 13) ? $ram13 :
+            ($store_index == 14) ? $ram14 : $ram15;
+
+         $merge0[31:0] =
+            $store_wmask[0] ?
+            {$old_store_word[31:8], $store_wdata[7:0]} :
+            $old_store_word;
+
+         $merge1[31:0] =
+            $store_wmask[1] ?
+            {$merge0[31:16], $store_wdata[15:8], $merge0[7:0]} :
+            $merge0;
+
+         $merge2[31:0] =
+            $store_wmask[2] ?
+            {$merge1[31:24], $store_wdata[23:16], $merge1[15:0]} :
+            $merge1;
+
+         $merged_store_word[31:0] =
+            $store_wmask[3] ?
+            {$store_wdata[31:24], $merge2[23:0]} :
+            $merge2;
+
+         $ram_we = !$reset && $store_valid && !$store_misaligned;
+         $ram_index[3:0] = $store_index;
+         $ram_wdata[31:0] = $merged_store_word;
+
+         // =====================================================
+         // 18. BRANCH CONDITIONS
+         // =====================================================
+
+         $equal = ($rs1_data == $rs2_data);
+         $not_equal = ($rs1_data != $rs2_data);
+
+         $branch_signed_less =
+            ($rs1_data[31] != $rs2_data[31]) ?
+            $rs1_data[31] : ($rs1_data < $rs2_data);
+
+         $branch_unsigned_less = ($rs1_data < $rs2_data);
+
+         $branch_taken =
+            $branch_valid &&
+            (($is_beq  && $equal) ||
+             ($is_bne  && $not_equal) ||
+             ($is_blt  && $branch_signed_less) ||
+             ($is_bge  && !$branch_signed_less) ||
+             ($is_bltu && $branch_unsigned_less) ||
+             ($is_bgeu && !$branch_unsigned_less));
+
+         $branch_target[31:0] = $pc + $imm_b;
+
+         // =====================================================
+         // 19. JUMP EXECUTION
+         // =====================================================
+
+         $jal_target[31:0] = $pc + $imm_j;
+
+         $jalr_sum[31:0] = $rs1_data + $imm_i;
+         $jalr_target[31:0] = {$jalr_sum[31:1], 1'b0};
+
+         $jump_target[31:0] =
+            $is_jal  ? $jal_target :
+            $is_jalr ? $jalr_target : 32'd0;
+
+         $jump_valid =
+            $is_jal ||
+            ($is_jalr && ($funct3 == 3'b000));
+
+         // =====================================================
+         // 20. U-TYPE EXECUTION
+         // =====================================================
+
+         $lui_result[31:0] = $imm_u;
+         $auipc_result[31:0] = $pc + $imm_u;
+
+         // =====================================================
+         // 21. FENCE AND SYSTEM INSTRUCTIONS
+         // =====================================================
+
+         $fence_valid =
+            $is_fence &&
+            ($funct3 == 3'b000) &&
+            ($rd == 0) &&
+            ($rs1 == 0);
+
+         $is_ecall  = ($instr == 32'h00000073);
+         $is_ebreak = ($instr == 32'h00100073);
+
+         // =====================================================
+         // 22. VALIDITY AND TRAP DETECTION
+         // =====================================================
+
+         $instruction_valid =
+            $r_valid || $i_valid ||
+            $load_valid || $store_valid ||
+            $branch_valid || $jump_valid ||
+            $is_lui || $is_auipc ||
+            $fence_valid || $is_ecall || $is_ebreak ||
+            ($instr == 32'h00000013);
+
+         $illegal_instruction = !$instruction_valid;
+
+         $instruction_misaligned =
+            ($jump_valid && (|$jump_target[1:0])) ||
+            ($branch_taken && (|$branch_target[1:0]));
+
+         $trap =
+            $is_ecall || $is_ebreak ||
+            $load_misaligned || $store_misaligned ||
+            $instruction_misaligned ||
+            $illegal_instruction;
+
+         $trap_request = !$reset && $trap;
+
+         $halted =
+            $reset ? 1'b0 :
+            (>>1$halted || $trap_request);
+
+         // =====================================================
+         // 23. WRITEBACK
+         // =====================================================
+
+         $wb_enable =
+            !$reset && !$trap &&
+            ($r_valid || $i_valid ||
+             ( $load_valid && !$load_misaligned) ||
+             $is_lui || $is_auipc || $jump_valid) &&
+            ($rd != 0);
+
+         $wb_rd[4:0] = $rd;
+
+         $wb_data[31:0] =
+            ($is_jal || $is_jalr) ? ($pc + 32'd4) :
+            $load_valid ? $load_result :
+            $is_lui ? $lui_result :
+            $is_auipc ? $auipc_result :
+            $alu_result;
+
+         // =====================================================
+         // 24. REGISTER WRITE ENABLES
+         // =====================================================
+
+         $write_x1  = (>>1$wb_enable) && ((>>1$wb_rd) == 1);
+         $write_x2  = (>>1$wb_enable) && ((>>1$wb_rd) == 2);
+         $write_x3  = (>>1$wb_enable) && ((>>1$wb_rd) == 3);
+         $write_x4  = (>>1$wb_enable) && ((>>1$wb_rd) == 4);
+         $write_x5  = (>>1$wb_enable) && ((>>1$wb_rd) == 5);
+         $write_x6  = (>>1$wb_enable) && ((>>1$wb_rd) == 6);
+         $write_x7  = (>>1$wb_enable) && ((>>1$wb_rd) == 7);
+         $write_x8  = (>>1$wb_enable) && ((>>1$wb_rd) == 8);
+         $write_x9  = (>>1$wb_enable) && ((>>1$wb_rd) == 9);
+         $write_x10 = (>>1$wb_enable) && ((>>1$wb_rd) == 10);
+         $write_x11 = (>>1$wb_enable) && ((>>1$wb_rd) == 11);
+         $write_x12 = (>>1$wb_enable) && ((>>1$wb_rd) == 12);
+         $write_x13 = (>>1$wb_enable) && ((>>1$wb_rd) == 13);
+         $write_x14 = (>>1$wb_enable) && ((>>1$wb_rd) == 14);
+         $write_x15 = (>>1$wb_enable) && ((>>1$wb_rd) == 15);
+         $write_x16 = (>>1$wb_enable) && ((>>1$wb_rd) == 16);
+         $write_x17 = (>>1$wb_enable) && ((>>1$wb_rd) == 17);
+         $write_x18 = (>>1$wb_enable) && ((>>1$wb_rd) == 18);
+         $write_x19 = (>>1$wb_enable) && ((>>1$wb_rd) == 19);
+         $write_x20 = (>>1$wb_enable) && ((>>1$wb_rd) == 20);
+         $write_x21 = (>>1$wb_enable) && ((>>1$wb_rd) == 21);
+         $write_x22 = (>>1$wb_enable) && ((>>1$wb_rd) == 22);
+         $write_x23 = (>>1$wb_enable) && ((>>1$wb_rd) == 23);
+         $write_x24 = (>>1$wb_enable) && ((>>1$wb_rd) == 24);
+         $write_x25 = (>>1$wb_enable) && ((>>1$wb_rd) == 25);
+         $write_x26 = (>>1$wb_enable) && ((>>1$wb_rd) == 26);
+         $write_x27 = (>>1$wb_enable) && ((>>1$wb_rd) == 27);
+         $write_x28 = (>>1$wb_enable) && ((>>1$wb_rd) == 28);
+         $write_x29 = (>>1$wb_enable) && ((>>1$wb_rd) == 29);
+         $write_x30 = (>>1$wb_enable) && ((>>1$wb_rd) == 30);
+         $write_x31 = (>>1$wb_enable) && ((>>1$wb_rd) == 31);
+
+         // =====================================================
+         // 25. NEXT PROGRAM COUNTER
+         // =====================================================
+
+         $next_pc[31:0] =
+            $jump_valid ? $jump_target :
+            $branch_taken ? $branch_target :
+            ($pc + 32'd4);
+
+\SV
+   endmodule
