@@ -1,0 +1,257 @@
+\m4_TLV_version 1d: tl-x.org
+\m5
+
+\SV
+   m4_include_lib(['https://raw.githubusercontent.com/stevehoover/LF-Building-a-RISC-V-CPU-Core/main/lib/risc-v_shell_lib.tlv'])
+
+   // R-type test program
+   m4_asm(ADD,  x14, x13, x13)
+   m4_asm(SUB,  x14, x13, x13)
+   m4_asm(SLL,  x14, x13, x13)
+   m4_asm(SLT,  x14, x13, x13)
+   m4_asm(SLTU, x14, x13, x13)
+   m4_asm(XOR,  x14, x13, x13)
+   m4_asm(SRL,  x14, x13, x13)
+   m4_asm(SRA,  x14, x13, x13)
+   m4_asm(OR,   x14, x13, x13)
+   m4_asm(AND,  x14, x13, x13)
+      
+   // I-type test program
+   m4_asm(ADDI,  x15, x13, 101)
+   m4_asm(SLTI,  x16, x13, 10100)
+   m4_asm(SLTIU, x17, x13, 10100)
+   m4_asm(XORI,  x18, x13, 11)
+   m4_asm(ORI,   x19, x13, 11)
+   m4_asm(ANDI,  x20, x13, 111)
+   m4_asm(SLLI,  x21, x13, 1)
+   m4_asm(SRLI,  x22, x13, 1)
+   m4_asm(SRAI,  x23, x13, 1)
+                   
+   // Load and Store test
+   m4_asm(SW, x13, x0, 0)
+   m4_asm(LW, x24, x0, 0)
+   // Byte Store and Load Test 
+   m4_asm(SB, x13, x0, 1) 
+   m4_asm(LB, x25, x0, 1)
+   m4_asm(LBU, x26, x0, 1) 
+   // Halfword Store and Load Test 
+   m4_asm(SH, x13, x0, 10)
+   m4_asm(LH, x27, x0, 10)
+   m4_asm(LHU, x28, x0, 10) 
+   // Word Load Test 
+   m4_asm(LW, x29, x0, 0)
+
+   m4_asm_end()
+
+   m4_define(['M4_MAX_CYC'], 50)
+   m4_makerchip_module
+
+\TLV
+
+   // Reset
+   $reset = *reset;
+
+   // Program Counter
+   $pc[31:0] = $reset ? 32'b0 : >>1$next_pc;
+   $next_pc[31:0] = $pc + 32'd4;
+
+   // Instruction Memory
+   `READONLY_MEM($pc, $$instr[31:0])
+
+   // Instruction fields
+   $opcode[6:0] = $instr[6:0];
+   $rd[4:0]     = $instr[11:7];
+   $funct3[2:0] = $instr[14:12];
+   $rs1[4:0]    = $instr[19:15];
+   $rs2[4:0]    = $instr[24:20];
+   $funct7[6:0] = $instr[31:25];
+   $imm[11:0] = $instr[31:20];
+   $imm_sext[31:0] = {{20{$imm[11]}}, $imm[11:0]};
+   $imm_s[11:0] = {$instr[31:25], $instr[11:7]};
+   $imm_s_sext[31:0] = {{20{$imm_s[11]}}, $imm_s[11:0]};
+   $load_byte_signed[31:0] =
+      {{24{$load_byte[7]}}, $load_byte};// Sign-extended byte
+   $load_byte_unsigned[31:0] =
+      {24'b0, $load_byte};// Zero-extended byte
+   $load_half_signed[31:0] =
+      {{16{$load_half[15]}}, $load_half};// Sign-extended halfword
+   $load_half_unsigned[31:0] =
+      {16'b0, $load_half};// Zero-extended halfword
+
+   // Type detection
+   $is_r_type = ($opcode == 7'b0110011);
+   $is_i_type = ($opcode == 7'b0010011);
+   $is_load  = ($opcode == 7'b0000011);
+   $is_store = ($opcode == 7'b0100011);
+
+   // Instruction decoder
+   // R-type decoder
+   $is_add  = $is_r_type && ($funct3 == 3'b000) && ($funct7 == 7'b0000000);
+   $is_sub  = $is_r_type && ($funct3 == 3'b000) && ($funct7 == 7'b0100000);
+   $is_sll  = $is_r_type && ($funct3 == 3'b001) && ($funct7 == 7'b0000000);
+   $is_slt  = $is_r_type && ($funct3 == 3'b010) && ($funct7 == 7'b0000000);
+   $is_sltu = $is_r_type && ($funct3 == 3'b011) && ($funct7 == 7'b0000000);
+   $is_xor  = $is_r_type && ($funct3 == 3'b100) && ($funct7 == 7'b0000000);
+   $is_srl  = $is_r_type && ($funct3 == 3'b101) && ($funct7 == 7'b0000000);
+   $is_sra  = $is_r_type && ($funct3 == 3'b101) && ($funct7 == 7'b0100000);
+   $is_or   = $is_r_type && ($funct3 == 3'b110) && ($funct7 == 7'b0000000);
+   $is_and  = $is_r_type && ($funct3 == 3'b111) && ($funct7 == 7'b0000000);
+   // I-type decoder
+   $is_addi  = $is_i_type && ($funct3 == 3'b000);
+   $is_slti  = $is_i_type && ($funct3 == 3'b010);
+   $is_sltiu = $is_i_type && ($funct3 == 3'b011);
+   $is_xori  = $is_i_type && ($funct3 == 3'b100);
+   $is_ori   = $is_i_type && ($funct3 == 3'b110);
+   $is_andi  = $is_i_type && ($funct3 == 3'b111);
+   $is_slli = $is_i_type &&
+           ($funct3 == 3'b001) &&
+           ($funct7 == 7'b0000000);
+   $is_srli = $is_i_type &&
+           ($funct3 == 3'b101) &&
+           ($funct7 == 7'b0000000);
+   $is_srai = $is_i_type &&
+           ($funct3 == 3'b101) &&
+           ($funct7 == 7'b0100000);
+   // Load instruction decoding
+   $is_lb  = $is_load && ($funct3 == 3'b000);
+   $is_lh  = $is_load && ($funct3 == 3'b001);
+   $is_lw  = $is_load && ($funct3 == 3'b010);
+   $is_lbu = $is_load && ($funct3 == 3'b100);
+   $is_lhu = $is_load && ($funct3 == 3'b101);
+   // Store instruction decoding
+   $is_sb = $is_store && ($funct3 == 3'b000);
+   $is_sh = $is_store && ($funct3 == 3'b001);
+   $is_sw = $is_store && ($funct3 == 3'b010);
+
+   $alu_operand2[31:0] =
+    ($is_i_type || $is_load) ? $imm_sext :
+    $is_store                ? $imm_s_sext :
+                               $src2_value;
+
+   //Support signals
+   $is_supported =
+    $is_add  || $is_sub  || $is_sll  ||
+    $is_slt  || $is_sltu || $is_xor  ||
+    $is_srl  || $is_sra  || $is_or   ||
+    $is_and  ||
+    $is_addi || $is_slti || $is_sltiu ||
+    $is_xori || $is_ori  || $is_andi ||
+    $is_slli || $is_srli || $is_srai;
+
+   // Register File read enable
+   $rf_rd_en1 = 1'b1;
+   $rf_rd_en2 = 1'b1;
+
+   // Register File write
+   $rf_wr_index[4:0] = $rd;
+   $rf_wr_en = ($is_supported || $is_load) && ($rd != 5'd0);
+   $rf_wr_data[31:0] =
+    $is_load ? $load_result :
+               $result;
+
+   //Register File Instantation
+   m4+rf(32, 32, $reset,
+       $rf_wr_en, $rf_wr_index, $rf_wr_data,
+       $rf_rd_en1, $rs1, $src1_value,
+       $rf_rd_en2, $rs2, $src2_value)
+
+   // Signed less-than comparison
+   $slt_result =
+      ($src1_value[31] != $alu_operand2[31]) ?
+      $src1_value[31] :
+      ($src1_value < $alu_operand2);
+   $slti_result =
+    ($src1_value[31] != $alu_operand2[31]) ?
+    $src1_value[31] :
+    ($src1_value < $alu_operand2);
+
+   // Arithmetic right shift
+   $sra_result[31:0] =
+      $src1_value[31] ?
+      (($src1_value >> $alu_operand2[4:0]) |
+       ~(32'hFFFFFFFF >> $alu_operand2[4:0])) :
+      ($src1_value >> $alu_operand2[4:0]);
+   $srai_result[31:0] =
+    ($src1_value[31] ?
+        {32'hFFFFFFFF, $src1_value} :
+        {32'b0, $src1_value}
+    ) >> $instr[24:20];
+
+   // ALU
+      // R-type ALU
+   $r_result[31:0] =
+      $is_add  ? ($src1_value + $alu_operand2) :
+      $is_sub  ? ($src1_value - $alu_operand2) :
+      $is_sll  ? ($src1_value << $alu_operand2[4:0]) :
+      $is_slt  ? {31'b0, $slt_result} :
+      $is_sltu ? (($src1_value < $alu_operand2) ? 32'd1 : 32'd0) :
+      $is_xor  ? ($src1_value ^ $alu_operand2) :
+      $is_srl  ? ($src1_value >> $alu_operand2[4:0]) :
+      $is_sra  ? $sra_result :
+      $is_or   ? ($src1_value | $alu_operand2) :
+      $is_and  ? ($src1_value & $alu_operand2) :
+                 32'b0;
+
+   // I-type ALU
+   $i_result[31:0] =
+      $is_addi  ? ($src1_value + $alu_operand2) :
+      $is_slti  ? {31'b0, $slti_result} :
+      $is_sltiu ? {31'b0, ($src1_value < $alu_operand2)} :
+      $is_xori  ? ($src1_value ^ $alu_operand2) :
+      $is_ori   ? ($src1_value | $alu_operand2) :
+      $is_andi  ? ($src1_value & $alu_operand2) :
+      $is_slli  ? ($src1_value << $instr[24:20]) :
+      $is_srli  ? ($src1_value >> $instr[24:20]) :
+      $is_srai  ? $srai_result :
+                  32'b0;
+   $load_result[31:0] =
+      $is_lb  ? $load_byte_signed   :
+      $is_lbu ? $load_byte_unsigned :
+      $is_lh  ? $load_half_signed  :
+      $is_lhu ? $load_half_unsigned:
+      $is_lw  ? $mem_rd_data        :
+                32'b0;
+
+   // Final ALU result selection
+   $result[31:0] =
+    ($is_load || $is_store) ? ($src1_value + $alu_operand2) :
+    $is_r_type              ? $r_result :
+    $is_i_type              ? $i_result :
+                              32'b0;
+
+   // Data Memory 
+   $mem_wr_en = $is_sb || $is_sh || $is_sw;
+   $mem_rd_en = $is_load || $is_sb || $is_sh;
+   $mem_wr_data[31:0] =
+    $is_sb ?
+        (($result[1:0] == 2'b00) ? {$mem_rd_data[31:8], $src2_value[7:0]} :
+         ($result[1:0] == 2'b01) ? {$mem_rd_data[31:16], $src2_value[7:0], $mem_rd_data[7:0]} :
+         ($result[1:0] == 2'b10) ? {$mem_rd_data[31:24], $src2_value[7:0], $mem_rd_data[15:0]} :
+                                   {$src2_value[7:0], $mem_rd_data[23:0]}) :
+    $is_sh ?
+        ($result[1] ? {$src2_value[15:0], $mem_rd_data[15:0]} :
+                      {$mem_rd_data[31:16], $src2_value[15:0]}) :
+    $src2_value;
+
+   m4+dmem(32, 32, $reset, $result[6:2], $mem_wr_en, $mem_wr_data, $mem_rd_en, $mem_rd_data)
+
+      // Select byte using the effective address
+   $load_byte[7:0] =
+      ($result[1:0] == 2'b00) ? $mem_rd_data[7:0] :
+      ($result[1:0] == 2'b01) ? $mem_rd_data[15:8] :
+      ($result[1:0] == 2'b10) ? $mem_rd_data[23:16] :
+                                $mem_rd_data[31:24];
+
+   // Select halfword using the effective address
+   $load_half[15:0] =
+      $result[1] ? $mem_rd_data[31:16] :
+                   $mem_rd_data[15:0];
+
+   *passed = 1'b0;
+   *failed = 1'b0;
+
+   m4+cpu_viz()
+
+\SV
+
+endmodule
